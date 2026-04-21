@@ -1,4 +1,4 @@
-use super::vehicle::{MoveDir, Orientation, Vehicle, VehicleId};
+use super::vehicle::{MoveDir, Orientation, Vehicle};
 use serde::Deserialize;
 
 /// Which side of the board the exit is on.
@@ -218,6 +218,7 @@ pub enum ArrowDir {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::vehicle::VehicleId;
 
     fn simple_board() -> Board {
         // 6x6 board, exit on right at row 2
