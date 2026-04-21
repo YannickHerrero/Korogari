@@ -110,45 +110,43 @@ fn render_vehicle_cell(
     is_selected: bool,
     is_target: bool,
 ) {
-    let style = if is_selected {
+    let fill_style = if is_selected {
         Style::default()
-            .fg(Color::Black)
+            .fg(Color::White)
             .bg(color)
             .add_modifier(Modifier::BOLD)
     } else {
-        Style::default().fg(color).add_modifier(Modifier::BOLD)
+        Style::default().fg(color).bg(Color::Black)
     };
 
-    // Fill the cell with block characters or the vehicle letter
+    let label_style = Style::default()
+        .fg(Color::White)
+        .bg(color)
+        .add_modifier(Modifier::BOLD);
+
+    // Fill the cell
     for dy in 0..h {
         for dx in 0..w {
             let px = x + dx;
             let py = y + dy;
             if px < buf.area().width && py < buf.area().height {
                 if is_selected {
-                    buf[(px, py)].set_char('█').set_style(style);
+                    buf[(px, py)].set_char('█').set_style(fill_style);
                 } else {
-                    buf[(px, py)].set_char('▒').set_style(style);
+                    buf[(px, py)].set_char('▒').set_style(fill_style);
                 }
             }
         }
     }
 
-    // Draw the vehicle ID letter in the center
+    // Draw the vehicle ID letter in the center with matching background
     let center_x = x + w / 2;
     let center_y = y + h / 2;
     if center_x < buf.area().width && center_y < buf.area().height {
-        let label_style = if is_selected {
-            Style::default()
-                .fg(Color::Black)
-                .bg(color)
-                .add_modifier(Modifier::BOLD)
-        } else {
-            Style::default().fg(color).add_modifier(Modifier::BOLD)
-        };
-
         let ch = if is_target { '★' } else { id_char };
-        buf[(center_x, center_y)].set_char(ch).set_style(label_style);
+        buf[(center_x, center_y)]
+            .set_char(ch)
+            .set_style(label_style);
     }
 }
 
