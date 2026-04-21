@@ -96,13 +96,17 @@ impl App {
         }
     }
 
-    /// Start a game with the given level index (hardcoded for now).
-    pub fn start_game(&mut self, _level_index: usize) {
-        let board = build_hardcoded_level();
+    /// Start a game with the given level index.
+    pub fn start_game(&mut self, level_index: usize) {
+        let levels = build_all_levels();
+        let board = levels
+            .into_iter()
+            .nth(level_index)
+            .unwrap_or_else(|| build_all_levels().into_iter().next().expect("at least one level"));
         self.game = Some(GameState {
             board,
             moves: 0,
-            level_name: format!("Level {}", _level_index + 1),
+            level_name: format!("Level {}", level_index + 1),
         });
         self.screen = Screen::Game;
     }
@@ -112,70 +116,111 @@ impl App {
     }
 }
 
-/// Build a hardcoded 6x6 level for testing the parking mechanic.
-///
-/// Layout (exit on right at row 2):
-/// ```text
-///   0 1 2 3 4 5
-/// 0 . . . B . .
-/// 1 . C C B . .
-/// 2 . A A B . .  → EXIT
-/// 3 . . . . . D
-/// 4 . . E E . D
-/// 5 . . . . . .
-/// ```
-/// Solution: move B down, then slide A right to exit.
-fn build_hardcoded_level() -> Board {
-    let vehicles = vec![
-        Vehicle {
-            id: VehicleId('A'),
-            orientation: Orientation::Horizontal,
-            length: 2,
-            col: 1,
-            row: 2,
-            is_target: true,
-        },
-        Vehicle {
-            id: VehicleId('B'),
-            orientation: Orientation::Vertical,
-            length: 3,
-            col: 3,
-            row: 0,
-            is_target: false,
-        },
-        Vehicle {
-            id: VehicleId('C'),
-            orientation: Orientation::Horizontal,
-            length: 2,
-            col: 1,
-            row: 1,
-            is_target: false,
-        },
-        Vehicle {
-            id: VehicleId('D'),
-            orientation: Orientation::Vertical,
-            length: 2,
-            col: 5,
-            row: 3,
-            is_target: false,
-        },
-        Vehicle {
-            id: VehicleId('E'),
-            orientation: Orientation::Horizontal,
-            length: 2,
-            col: 2,
-            row: 4,
-            is_target: false,
-        },
-    ];
+fn v(id: char, o: Orientation, len: u8, col: u8, row: u8, target: bool) -> Vehicle {
+    Vehicle {
+        id: VehicleId(id),
+        orientation: o,
+        length: len,
+        col,
+        row,
+        is_target: target,
+    }
+}
 
-    Board::new(
-        6,
-        6,
-        Exit {
-            side: ExitSide::Right,
-            pos: 2,
-        },
-        vehicles,
-    )
+fn build_all_levels() -> Vec<Board> {
+    let h = Orientation::Horizontal;
+    let vi = Orientation::Vertical;
+    let exit_r = |row| Exit { side: ExitSide::Right, pos: row };
+
+    vec![
+        // Level 1 — Tutorial (1 move)
+        //   0 1 2 3 4 5
+        // 0 . . . . . .
+        // 1 . . . . . .
+        // 2 . . . A A .  → EXIT
+        // 3 . . . . . .
+        // 4 . . . . . .
+        // 5 . . . . . .
+        Board::new(6, 6, exit_r(2), vec![
+            v('A', h, 2, 3, 2, true),
+        ]),
+
+        // Level 2 — Two vehicles (2 moves)
+        //   0 1 2 3 4 5
+        // 0 . . . . . .
+        // 1 . . . . . .
+        // 2 . A A . B .  → EXIT
+        // 3 . . . . B .
+        // 4 . . . . . .
+        // 5 . . . . . .
+        Board::new(6, 6, exit_r(2), vec![
+            v('A', h, 2, 1, 2, true),
+            v('B', vi, 2, 4, 2, false),
+        ]),
+
+        // Level 3 — Three vehicles (~4 moves)
+        //   0 1 2 3 4 5
+        // 0 . . . C . .
+        // 1 . . . C . .
+        // 2 A A . C . .  → EXIT
+        // 3 . . . . . .
+        // 4 . B B . . .
+        // 5 . . . . . .
+        Board::new(6, 6, exit_r(2), vec![
+            v('A', h, 2, 0, 2, true),
+            v('B', h, 2, 1, 4, false),
+            v('C', vi, 3, 3, 0, false),
+        ]),
+
+        // Level 4 — Intermediate (~6 moves)
+        //   0 1 2 3 4 5
+        // 0 . . B . . .
+        // 1 . . B . E E
+        // 2 A A B . . .  → EXIT
+        // 3 . . . D . .
+        // 4 . C C D . .
+        // 5 . . . . . .
+        Board::new(6, 6, exit_r(2), vec![
+            v('A', h, 2, 0, 2, true),
+            v('B', vi, 3, 2, 0, false),
+            v('C', h, 2, 1, 4, false),
+            v('D', vi, 2, 3, 3, false),
+            v('E', h, 2, 4, 1, false),
+        ]),
+
+        // Level 5 — Trucks (~10 moves)
+        //   0 1 2 3 4 5
+        // 0 B . . F F F
+        // 1 B . D . . .
+        // 2 A A D . . .  → EXIT
+        // 3 . . D . E .
+        // 4 . C C C E .
+        // 5 . . . . . .
+        Board::new(6, 6, exit_r(2), vec![
+            v('A', h, 2, 0, 2, true),
+            v('B', vi, 2, 0, 0, false),
+            v('C', h, 3, 1, 4, false),
+            v('D', vi, 3, 2, 1, false),
+            v('E', vi, 2, 4, 3, false),
+            v('F', h, 3, 3, 0, false),
+        ]),
+
+        // Level 6 — Hard (~15+ moves)
+        //   0 1 2 3 4 5
+        // 0 B . . E . G
+        // 1 B . . E . G
+        // 2 A A . . F G  → EXIT
+        // 3 . C C C F .
+        // 4 . . . D . .
+        // 5 . . . D . .
+        Board::new(6, 6, exit_r(2), vec![
+            v('A', h, 2, 0, 2, true),
+            v('B', vi, 2, 0, 0, false),
+            v('C', h, 3, 1, 3, false),
+            v('D', vi, 2, 3, 4, false),
+            v('E', vi, 2, 3, 0, false),
+            v('F', vi, 2, 4, 2, false),
+            v('G', vi, 3, 5, 0, false),
+        ]),
+    ]
 }
