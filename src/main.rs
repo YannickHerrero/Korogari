@@ -18,8 +18,8 @@ use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Paragraph};
 
 use app::{App, HomeMenuItem, Screen};
-use game::tile::Direction as TileDir;
-use ui::widgets::GridWidget;
+use game::board::ArrowDir;
+use ui::widgets::BoardWidget;
 
 const TICK_RATE: Duration = Duration::from_millis(100);
 
@@ -111,23 +111,82 @@ fn handle_level_select_input(app: &mut App, key: KeyCode) {
 
 fn handle_game_input(app: &mut App, key: KeyCode) {
     if let Some(ref mut state) = app.game {
-        match key {
-            KeyCode::Esc => app.screen = Screen::LevelSelect,
-            KeyCode::Up | KeyCode::Char('k') => state.grid.move_cursor(TileDir::N),
-            KeyCode::Down | KeyCode::Char('j') => state.grid.move_cursor(TileDir::S),
-            KeyCode::Left | KeyCode::Char('h') => state.grid.move_cursor(TileDir::W),
-            KeyCode::Right | KeyCode::Char('l') => state.grid.move_cursor(TileDir::E),
-            KeyCode::Enter | KeyCode::Char(' ') => {
-                if state.grid.try_slide_at_cursor() {
-                    state.moves += 1;
+        let board = &mut state.board;
+
+        if board.selected.is_some() {
+            // A vehicle is selected — arrows move it, Esc deselects
+            match key {
+                KeyCode::Esc => {
+                    board.selected = None;
                 }
+                KeyCode::Up | KeyCode::Char('k') => {
+                    if let Some(dir) = board.arrow_to_move_dir(ArrowDir::Up) {
+                        if board.try_move_selected(dir) {
+                            state.moves += 1;
+                            if board.is_solved() {
+                                app.screen = Screen::Victory;
+                            }
+                        }
+                    }
+                }
+                KeyCode::Down | KeyCode::Char('j') => {
+                    if let Some(dir) = board.arrow_to_move_dir(ArrowDir::Down) {
+                        if board.try_move_selected(dir) {
+                            state.moves += 1;
+                            if board.is_solved() {
+                                app.screen = Screen::Victory;
+                            }
+                        }
+                    }
+                }
+                KeyCode::Left | KeyCode::Char('h') => {
+                    if let Some(dir) = board.arrow_to_move_dir(ArrowDir::Left) {
+                        if board.try_move_selected(dir) {
+                            state.moves += 1;
+                            if board.is_solved() {
+                                app.screen = Screen::Victory;
+                            }
+                        }
+                    }
+                }
+                KeyCode::Right | KeyCode::Char('l') => {
+                    if let Some(dir) = board.arrow_to_move_dir(ArrowDir::Right) {
+                        if board.try_move_selected(dir) {
+                            state.moves += 1;
+                            if board.is_solved() {
+                                app.screen = Screen::Victory;
+                            }
+                        }
+                    }
+                }
+                KeyCode::Enter | KeyCode::Char(' ') => {
+                    board.selected = None;
+                }
+                KeyCode::Char('r') => {
+                    let level = app.level_select.selected;
+                    app.start_game(level);
+                    return;
+                }
+                _ => {}
             }
-            KeyCode::Char('r') => {
-                let level = app.level_select.selected;
-                app.start_game(level);
-                return;
+        } else {
+            // No vehicle selected — arrows move cursor
+            match key {
+                KeyCode::Esc => {
+                    app.screen = Screen::LevelSelect;
+                }
+                KeyCode::Up | KeyCode::Char('k') => board.move_cursor_up(),
+                KeyCode::Down | KeyCode::Char('j') => board.move_cursor_down(),
+                KeyCode::Left | KeyCode::Char('h') => board.move_cursor_left(),
+                KeyCode::Right | KeyCode::Char('l') => board.move_cursor_right(),
+                KeyCode::Enter | KeyCode::Char(' ') => board.toggle_select(),
+                KeyCode::Char('r') => {
+                    let level = app.level_select.selected;
+                    app.start_game(level);
+                    return;
+                }
+                _ => {}
             }
-            _ => {}
         }
     }
 }
@@ -147,7 +206,7 @@ fn draw(frame: &mut Frame, app: &App) {
         Screen::Home => draw_home(frame, app),
         Screen::LevelSelect => draw_level_select(frame, app),
         Screen::Game => draw_game(frame, app),
-        Screen::Victory => {}
+        Screen::Victory => draw_victory(frame, app),
     }
 }
 
@@ -155,12 +214,12 @@ fn draw_home(frame: &mut Frame, app: &App) {
     let area = frame.area();
 
     let title = vec![
-        "╦╔═╔═╗╦═╗╔═╗╔═╗╔═╗╦═╗╦",
-        "╠╩╗║ ║╠╦╝║ ║║ ╦╠═╣╠╦╝║",
-        "╩ ╩╚═╝╩╚═╚═╝╚═╝╩ ╩╩╚═╩",
+        "╔╦╗╔═╗╦╔═╦╔═╦ ╦╔═╗╦╔═╦ ╦",
+        " ║║╠═╣╠╩╗╠╩╗╚╦╝╠═╣╠╩╗║ ║",
+        "═╩╝╩ ╩╩ ╩╩ ╩ ╩ ╩ ╩╩ ╩╚═╝",
     ];
 
-    let subtitle = "ころがり — A sliding pipe puzzle";
+    let subtitle = "脱却 — A parking puzzle";
 
     let menu_items: Vec<String> = HomeMenuItem::ALL
         .iter()
@@ -273,7 +332,6 @@ fn draw_game(frame: &mut Frame, app: &App) {
 
     let area = frame.area();
 
-    // Layout: game grid on left/center, info bar at bottom
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Min(0), Constraint::Length(3)])
@@ -282,22 +340,78 @@ fn draw_game(frame: &mut Frame, app: &App) {
     let grid_area = chunks[0];
     let info_area = chunks[1];
 
-    // Render grid
-    let grid_widget = GridWidget {
-        grid: &state.grid,
+    // Render board
+    let board_widget = BoardWidget {
+        board: &state.board,
     };
-    frame.render_widget(grid_widget, grid_area);
+    frame.render_widget(board_widget, grid_area);
 
     // Render info bar
+    let selected_info = if let Some(idx) = state.board.selected {
+        let v = &state.board.vehicles[idx];
+        let dir_hint = match v.orientation {
+            game::vehicle::Orientation::Horizontal => "◀ ▶",
+            game::vehicle::Orientation::Vertical => "▲ ▼",
+        };
+        format!("  Selected: {} {}  │", v.id, dir_hint)
+    } else {
+        String::new()
+    };
+
     let info_block = Block::default()
         .borders(Borders::TOP)
         .border_style(Style::default().fg(Color::DarkGray));
     let info_text = format!(
-        " {}  │  Moves: {}  │  ←↑↓→/hjkl: move  Space/Enter: slide  r: reset  Esc: menu",
-        state.level_name, state.moves
+        " {}  │  Moves: {}{}  ←↑↓→/hjkl: move  Space: select  r: reset  Esc: {}",
+        state.level_name,
+        state.moves,
+        selected_info,
+        if state.board.selected.is_some() {
+            "deselect"
+        } else {
+            "menu"
+        }
     );
     let info = Paragraph::new(info_text)
         .style(Style::default().fg(Color::Gray))
         .block(info_block);
     frame.render_widget(info, info_area);
+}
+
+fn draw_victory(frame: &mut Frame, app: &App) {
+    let area = frame.area();
+
+    let moves = app
+        .game
+        .as_ref()
+        .map(|g| g.moves)
+        .unwrap_or(0);
+
+    let mut lines: Vec<Line> = Vec::new();
+
+    let v_pad = area.height.saturating_sub(8) / 2;
+    for _ in 0..v_pad {
+        lines.push(Line::from(""));
+    }
+
+    lines.push(Line::from(Span::styled(
+        "Level Complete!",
+        Style::default()
+            .fg(Color::Green)
+            .add_modifier(Modifier::BOLD),
+    )));
+    lines.push(Line::from(""));
+    lines.push(Line::from(Span::styled(
+        format!("Moves: {}", moves),
+        Style::default().fg(Color::White),
+    )));
+    lines.push(Line::from(""));
+    lines.push(Line::from(""));
+    lines.push(Line::from(Span::styled(
+        "Enter: next level  |  Esc: menu",
+        Style::default().fg(Color::DarkGray),
+    )));
+
+    let paragraph = Paragraph::new(lines).alignment(Alignment::Center);
+    frame.render_widget(paragraph, area);
 }
