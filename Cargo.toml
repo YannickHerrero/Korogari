@@ -1,8 +1,8 @@
 [package]
-name = "dakkyaku"
+name = "korogari"
 version = "0.1.0"
 edition = "2021"
-description = "脱却 — A parking puzzle for the terminal"
+description = "転がり — A parking puzzle for the terminal"
 
 [dependencies]
 anyhow = "1"

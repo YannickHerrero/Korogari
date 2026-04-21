@@ -214,12 +214,12 @@ fn draw_home(frame: &mut Frame, app: &App) {
     let area = frame.area();
 
     let title = vec![
-        "╔╦╗╔═╗╦╔═╦╔═╦ ╦╔═╗╦╔═╦ ╦",
-        " ║║╠═╣╠╩╗╠╩╗╚╦╝╠═╣╠╩╗║ ║",
-        "═╩╝╩ ╩╩ ╩╩ ╩ ╩ ╩ ╩╩ ╩╚═╝",
+        "╦╔═╔═╗╦═╗╔═╗╔═╗╔═╗╦═╗╦",
+        "╠╩╗║ ║╠╦╝║ ║║ ╦╠═╣╠╦╝║",
+        "╩ ╩╚═╝╩╚═╚═╝╚═╝╩ ╩╩╚═╩",
     ];
 
-    let subtitle = "脱却 — A parking puzzle";
+    let subtitle = "ころがり — A parking puzzle";
 
     let menu_items: Vec<String> = HomeMenuItem::ALL
         .iter()
