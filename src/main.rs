@@ -194,7 +194,15 @@ fn handle_game_input(app: &mut App, key: KeyCode) {
 fn handle_victory_input(app: &mut App, key: KeyCode) {
     match key {
         KeyCode::Esc => app.screen = Screen::LevelSelect,
-        KeyCode::Enter => {} // stub: next level
+        KeyCode::Enter => {
+            let next = app.level_select.selected + 1;
+            if next < app.level_select.num_levels {
+                app.level_select.selected = next;
+                app.start_game(next);
+            } else {
+                app.screen = Screen::LevelSelect;
+            }
+        }
         _ => {}
     }
 }
