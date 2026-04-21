@@ -3,228 +3,242 @@ use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::widgets::Widget;
 
-use crate::game::grid::Grid;
-use crate::game::tile::TileKind;
+use crate::game::board::{Board, ExitSide};
 use crate::ui::theme;
 
-/// Widget that renders the entire puzzle grid.
-pub struct GridWidget<'a> {
-    pub grid: &'a Grid,
+/// Widget that renders the parking board.
+pub struct BoardWidget<'a> {
+    pub board: &'a Board,
 }
 
-impl<'a> Widget for GridWidget<'a> {
+impl<'a> Widget for BoardWidget<'a> {
     fn render(self, area: Rect, buf: &mut Buffer) {
-        let tw = theme::TILE_WIDTH;
-        let th = theme::TILE_HEIGHT;
+        let cw = theme::CELL_WIDTH;
+        let ch = theme::CELL_HEIGHT;
 
-        // Total grid size in characters
-        let grid_w = self.grid.width as u16 * tw;
-        let grid_h = self.grid.height as u16 * th;
+        let grid_w = self.board.width as u16 * cw;
+        let grid_h = self.board.height as u16 * ch;
 
         // Center the grid in the available area
         let offset_x = area.x + area.width.saturating_sub(grid_w) / 2;
         let offset_y = area.y + area.height.saturating_sub(grid_h) / 2;
 
-        for row in 0..self.grid.height {
-            for col in 0..self.grid.width {
-                let cell_x = offset_x + col as u16 * tw;
-                let cell_y = offset_y + row as u16 * th;
+        let occ = self.board.occupancy();
 
-                let cell_rect = Rect::new(cell_x, cell_y, tw, th);
+        // Draw empty cells first
+        for row in 0..self.board.height {
+            for col in 0..self.board.width {
+                let cell_x = offset_x + col as u16 * cw;
+                let cell_y = offset_y + row as u16 * ch;
 
-                // Skip if completely outside the buffer
-                if cell_x >= area.x + area.width || cell_y >= area.y + area.height {
+                if cell_x + cw > area.x + area.width || cell_y + ch > area.y + area.height {
                     continue;
                 }
 
-                let is_cursor = (col, row) == self.grid.cursor;
-                let is_empty = (col, row) == self.grid.empty;
+                let idx = row as usize * self.board.width as usize + col as usize;
+                if occ[idx].is_none() {
+                    render_empty_cell(cell_x, cell_y, cw, ch, buf);
+                }
+            }
+        }
 
-                if is_empty {
-                    render_empty_cell(cell_rect, buf, is_cursor);
-                } else if let Some(tile) = self.grid.get(col, row) {
-                    render_tile(cell_rect, buf, tile, is_cursor);
+        // Draw vehicles
+        for (vi, vehicle) in self.board.vehicles.iter().enumerate() {
+            let color = if vehicle.is_target {
+                theme::COLOR_TARGET
+            } else {
+                theme::VEHICLE_COLORS[vi % theme::VEHICLE_COLORS.len()]
+            };
+
+            let is_selected = self.board.selected == Some(vi);
+
+            for (c, r) in vehicle.cells() {
+                let cell_x = offset_x + c as u16 * cw;
+                let cell_y = offset_y + r as u16 * ch;
+
+                if cell_x + cw > area.x + area.width || cell_y + ch > area.y + area.height {
+                    continue;
+                }
+
+                render_vehicle_cell(
+                    cell_x,
+                    cell_y,
+                    cw,
+                    ch,
+                    buf,
+                    vehicle.id.0,
+                    color,
+                    is_selected,
+                    vehicle.is_target,
+                );
+            }
+        }
+
+        // Draw exit marker
+        render_exit_marker(self.board, offset_x, offset_y, cw, ch, buf);
+
+        // Draw cursor
+        let cursor_x = offset_x + self.board.cursor.0 as u16 * cw;
+        let cursor_y = offset_y + self.board.cursor.1 as u16 * ch;
+        if cursor_x + cw <= area.x + area.width && cursor_y + ch <= area.y + area.height {
+            draw_cursor_border(cursor_x, cursor_y, cw, ch, buf);
+        }
+    }
+}
+
+fn render_empty_cell(x: u16, y: u16, w: u16, h: u16, buf: &mut Buffer) {
+    let style = Style::default().fg(theme::COLOR_EMPTY_BG);
+    for dy in 0..h {
+        for dx in 0..w {
+            let px = x + dx;
+            let py = y + dy;
+            if px < buf.area().width && py < buf.area().height {
+                buf[(px, py)].set_char('·').set_style(style);
+            }
+        }
+    }
+}
+
+fn render_vehicle_cell(
+    x: u16,
+    y: u16,
+    w: u16,
+    h: u16,
+    buf: &mut Buffer,
+    id_char: char,
+    color: ratatui::style::Color,
+    is_selected: bool,
+    is_target: bool,
+) {
+    let style = if is_selected {
+        Style::default()
+            .fg(Color::Black)
+            .bg(color)
+            .add_modifier(Modifier::BOLD)
+    } else {
+        Style::default().fg(color).add_modifier(Modifier::BOLD)
+    };
+
+    // Fill the cell with block characters or the vehicle letter
+    for dy in 0..h {
+        for dx in 0..w {
+            let px = x + dx;
+            let py = y + dy;
+            if px < buf.area().width && py < buf.area().height {
+                if is_selected {
+                    buf[(px, py)].set_char('█').set_style(style);
+                } else {
+                    buf[(px, py)].set_char('▒').set_style(style);
                 }
             }
         }
     }
-}
 
-/// Render an empty cell with a dim background.
-fn render_empty_cell(area: Rect, buf: &mut Buffer, is_cursor: bool) {
-    let style = if is_cursor {
-        Style::default()
-            .fg(theme::COLOR_CURSOR)
-            .bg(theme::COLOR_EMPTY_BG)
-    } else {
-        Style::default().fg(theme::COLOR_EMPTY_BG)
-    };
-
-    for y in area.y..area.y + area.height {
-        for x in area.x..area.x + area.width {
-            if x < buf.area().width && y < buf.area().height {
-                buf[(x, y)].set_char('░').set_style(style);
-            }
-        }
-    }
-
-    if is_cursor {
-        draw_cursor_border(area, buf);
-    }
-}
-
-/// Render a tile with its pipe character centered.
-fn render_tile(
-    area: Rect,
-    buf: &mut Buffer,
-    tile: &crate::game::tile::Tile,
-    is_cursor: bool,
-) {
-    let pipe = tile.pipe_char();
-    let fg = match tile.kind {
-        TileKind::Entry => theme::COLOR_ENTRY,
-        TileKind::Exit => theme::COLOR_EXIT,
-        _ if !tile.movable => theme::COLOR_FIXED,
-        _ => theme::COLOR_PIPE,
-    };
-
-    let style = Style::default().fg(fg).add_modifier(Modifier::BOLD);
-
-    // Draw the pipe connections as lines inside the cell.
-    // Cell layout (7 wide x 3 tall):
-    //   col: 0 1 2 3 4 5 6
-    //   row 0:       N
-    //   row 1: W   [center]   E
-    //   row 2:       S
-    let center_x = area.x + area.width / 2;
-    let center_y = area.y + area.height / 2;
-
-    // Clear the cell area first
-    let bg_style = Style::default().fg(fg);
-    for y in area.y..area.y + area.height {
-        for x in area.x..area.x + area.width {
-            if x < buf.area().width && y < buf.area().height {
-                buf[(x, y)].set_char(' ').set_style(bg_style);
-            }
-        }
-    }
-
-    // Draw center character
+    // Draw the vehicle ID letter in the center
+    let center_x = x + w / 2;
+    let center_y = y + h / 2;
     if center_x < buf.area().width && center_y < buf.area().height {
-        buf[(center_x, center_y)]
-            .set_symbol(pipe)
-            .set_style(style);
-    }
+        let label_style = if is_selected {
+            Style::default()
+                .fg(Color::Black)
+                .bg(color)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(color).add_modifier(Modifier::BOLD)
+        };
 
-    // Draw connection lines extending from center
-    // North: draw vertical line from center up
-    if tile.connections[0] && center_y > area.y {
-        for y in area.y..center_y {
-            if center_x < buf.area().width && y < buf.area().height {
-                buf[(center_x, y)].set_symbol("┃").set_style(style);
-            }
-        }
+        let ch = if is_target { '★' } else { id_char };
+        buf[(center_x, center_y)].set_char(ch).set_style(label_style);
     }
+}
 
-    // South: draw vertical line from center down
-    if tile.connections[2] {
-        for y in (center_y + 1)..area.y + area.height {
-            if center_x < buf.area().width && y < buf.area().height {
-                buf[(center_x, y)].set_symbol("┃").set_style(style);
-            }
-        }
-    }
+fn render_exit_marker(
+    board: &Board,
+    offset_x: u16,
+    offset_y: u16,
+    cw: u16,
+    ch: u16,
+    buf: &mut Buffer,
+) {
+    let style = Style::default()
+        .fg(theme::COLOR_EXIT_MARKER)
+        .add_modifier(Modifier::BOLD);
 
-    // West: draw horizontal line from center left
-    if tile.connections[3] {
-        for x in area.x..center_x {
-            if x < buf.area().width && center_y < buf.area().height {
-                buf[(x, center_y)].set_symbol("━").set_style(style);
-            }
-        }
-    }
-
-    // East: draw horizontal line from center right
-    if tile.connections[1] {
-        for x in (center_x + 1)..area.x + area.width {
-            if x < buf.area().width && center_y < buf.area().height {
-                buf[(x, center_y)].set_symbol("━").set_style(style);
-            }
-        }
-    }
-
-    // Draw entry/exit marker
-    match tile.kind {
-        TileKind::Entry => {
-            let marker_x = area.x;
-            if marker_x < buf.area().width && center_y < buf.area().height {
-                buf[(marker_x, center_y)]
+    match board.exit.side {
+        ExitSide::Right => {
+            // Draw arrow on the right edge at the exit row
+            let marker_x = offset_x + board.width as u16 * cw;
+            let marker_y = offset_y + board.exit.pos as u16 * ch + ch / 2;
+            if marker_x < buf.area().width && marker_y < buf.area().height {
+                buf[(marker_x, marker_y)]
                     .set_symbol("▶")
-                    .set_style(Style::default().fg(theme::COLOR_ENTRY));
+                    .set_style(style);
             }
         }
-        TileKind::Exit => {
-            let marker_x = area.x + area.width - 1;
-            if marker_x < buf.area().width && center_y < buf.area().height {
-                buf[(marker_x, center_y)]
+        ExitSide::Left => {
+            let marker_x = offset_x.saturating_sub(1);
+            let marker_y = offset_y + board.exit.pos as u16 * ch + ch / 2;
+            if marker_x < buf.area().width && marker_y < buf.area().height {
+                buf[(marker_x, marker_y)]
                     .set_symbol("◀")
-                    .set_style(Style::default().fg(theme::COLOR_EXIT));
+                    .set_style(style);
             }
         }
-        _ => {}
-    }
-
-    if is_cursor {
-        draw_cursor_border(area, buf);
+        ExitSide::Top => {
+            let marker_x = offset_x + board.exit.pos as u16 * cw + cw / 2;
+            let marker_y = offset_y.saturating_sub(1);
+            if marker_x < buf.area().width && marker_y < buf.area().height {
+                buf[(marker_x, marker_y)]
+                    .set_symbol("▲")
+                    .set_style(style);
+            }
+        }
+        ExitSide::Bottom => {
+            let marker_x = offset_x + board.exit.pos as u16 * cw + cw / 2;
+            let marker_y = offset_y + board.height as u16 * ch;
+            if marker_x < buf.area().width && marker_y < buf.area().height {
+                buf[(marker_x, marker_y)]
+                    .set_symbol("▼")
+                    .set_style(style);
+            }
+        }
     }
 }
 
 /// Draw a colored border around the cursor cell.
-fn draw_cursor_border(area: Rect, buf: &mut Buffer) {
+fn draw_cursor_border(x: u16, y: u16, w: u16, h: u16, buf: &mut Buffer) {
     let style = Style::default()
         .fg(theme::COLOR_CURSOR)
         .add_modifier(Modifier::BOLD);
 
-    // Top-left corner
-    let x0 = area.x;
-    let y0 = area.y;
-    let x1 = area.x + area.width.saturating_sub(1);
-    let y1 = area.y + area.height.saturating_sub(1);
+    let x0 = x;
+    let y0 = y;
+    let x1 = x + w.saturating_sub(1);
+    let y1 = y + h.saturating_sub(1);
 
-    if x0 < buf.area().width && y0 < buf.area().height {
-        buf[(x0, y0)].set_symbol("┌").set_style(style);
-    }
-    if x1 < buf.area().width && y0 < buf.area().height {
-        buf[(x1, y0)].set_symbol("┐").set_style(style);
-    }
-    if x0 < buf.area().width && y1 < buf.area().height {
-        buf[(x0, y1)].set_symbol("└").set_style(style);
-    }
-    if x1 < buf.area().width && y1 < buf.area().height {
-        buf[(x1, y1)].set_symbol("┘").set_style(style);
-    }
+    // Corners
+    set_if_valid(buf, x0, y0, "┌", style);
+    set_if_valid(buf, x1, y0, "┐", style);
+    set_if_valid(buf, x0, y1, "└", style);
+    set_if_valid(buf, x1, y1, "┘", style);
 
     // Top and bottom edges
-    for x in (x0 + 1)..x1 {
-        if x < buf.area().width {
-            if y0 < buf.area().height {
-                buf[(x, y0)].set_symbol("─").set_style(style);
-            }
-            if y1 < buf.area().height {
-                buf[(x, y1)].set_symbol("─").set_style(style);
-            }
-        }
+    for px in (x0 + 1)..x1 {
+        set_if_valid(buf, px, y0, "─", style);
+        set_if_valid(buf, px, y1, "─", style);
     }
 
     // Left and right edges
-    for y in (y0 + 1)..y1 {
-        if y < buf.area().height {
-            if x0 < buf.area().width {
-                buf[(x0, y)].set_symbol("│").set_style(style);
-            }
-            if x1 < buf.area().width {
-                buf[(x1, y)].set_symbol("│").set_style(style);
-            }
-        }
+    for py in (y0 + 1)..y1 {
+        set_if_valid(buf, x0, py, "│", style);
+        set_if_valid(buf, x1, py, "│", style);
     }
 }
+
+fn set_if_valid(buf: &mut Buffer, x: u16, y: u16, symbol: &str, style: Style) {
+    if x < buf.area().width && y < buf.area().height {
+        buf[(x, y)].set_symbol(symbol).set_style(style);
+    }
+}
+
+use ratatui::style::Color;
