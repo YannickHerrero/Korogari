@@ -1,5 +1,6 @@
 mod app;
 mod event;
+mod game;
 
 use std::io;
 use std::panic;
